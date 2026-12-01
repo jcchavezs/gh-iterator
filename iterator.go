@@ -114,9 +114,9 @@ type Options struct {
 	LogHandler slog.Handler
 	// ContextEnricher is a function to enrich the context before processing a repository.
 	ContextEnricher func(context.Context, Repository) context.Context
-	// Retry configures how the git network commands of the clone (fetch and checkout) are retried
-	// on transient network errors. By default it makes up to 3 attempts, see exec.RetryOptions.
-	Retry exec.RetryOptions
+	// GitRetry configures how the git network commands of the clone (fetch and checkout) are retried
+	// on transient network errors. By default it makes up to 3 attempts, see exec.GitRetryOptions.
+	GitRetry exec.GitRetryOptions
 	// OnRepositoryErr is called when cloning or processing a repository fails, with the error as
 	// returned (not wrapped with the repository name). Returning nil skips the repository and the
 	// run continues with the next one; returning an error aborts the run. When nil, any error
@@ -904,7 +904,7 @@ func cloneRepository(ctx context.Context, repo Repository, repoDir string, opts 
 	}
 
 	// the checkout of a blobless clone downloads the blobs lazily so it needs the network too.
-	err := exec.RetryTransient(ctx, xr, opts.Retry, func() error {
+	err := exec.RetryGitTransient(ctx, xr, opts.GitRetry, func() error {
 		_, err := xr.RunX(ctx, "git", fetchArgs(opts.FetchDepth, fetchRef, len(opts.CloningSubset) > 0)...)
 		return err
 	})
@@ -912,7 +912,7 @@ func cloneRepository(ctx context.Context, repo Repository, repoDir string, opts 
 		return fmt.Errorf("fetching %s: %w", fetchRef, err)
 	}
 
-	err = exec.RetryTransient(ctx, xr, opts.Retry, func() error {
+	err = exec.RetryGitTransient(ctx, xr, opts.GitRetry, func() error {
 		_, err := xr.RunX(ctx, "git", "checkout", checkoutRef)
 		return err
 	})

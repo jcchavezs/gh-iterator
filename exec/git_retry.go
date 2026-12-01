@@ -12,9 +12,9 @@ const (
 	defaultRetryBackoff  = 2 * time.Second
 )
 
-// RetryOptions configures RetryTransient. The zero value retries up to 3 attempts in total
+// GitRetryOptions configures RetryGitTransient. The zero value retries up to 3 attempts in total
 // waiting 2s, 4s, ... between them.
-type RetryOptions struct {
+type GitRetryOptions struct {
 	// Attempts is the total number of attempts, including the first one. Defaults to 3 when 0,
 	// a negative value (or 1) disables retrying.
 	Attempts int
@@ -45,10 +45,10 @@ var transientStderrMarkers = []string{
 	"returned error: 5",
 }
 
-// IsTransientNetworkError reports whether err is a failed command whose stderr looks like a
+// isTransientGitError reports whether err is a failed command whose stderr looks like a
 // transient network or remote failure (e.g. a closed HTTP/2 stream or a 5xx), as opposed to
 // a permanent one such as bad credentials or a missing ref.
-func IsTransientNetworkError(err error) bool {
+func isTransientGitError(err error) bool {
 	if err == nil {
 		return false
 	}
@@ -68,10 +68,10 @@ func IsTransientNetworkError(err error) bool {
 	return false
 }
 
-// RetryTransient calls fn and, while it fails with an error matching IsTransientNetworkError,
+// RetryGitTransient calls fn and, while it fails with an error matching isTransientGitError,
 // calls it again after a doubling backoff, until the attempts are exhausted or ctx is done.
 // The last error is returned. fn must be safe to repeat.
-func RetryTransient(ctx context.Context, xr Execer, opts RetryOptions, fn func() error) error {
+func RetryGitTransient(ctx context.Context, xr Execer, opts GitRetryOptions, fn func() error) error {
 	attempts := opts.Attempts
 	if attempts == 0 {
 		attempts = defaultRetryAttempts
@@ -85,7 +85,7 @@ func RetryTransient(ctx context.Context, xr Execer, opts RetryOptions, fn func()
 	var err error
 	for attempt := 1; ; attempt++ {
 		err = fn()
-		if err == nil || attempt >= attempts || !IsTransientNetworkError(err) {
+		if err == nil || attempt >= attempts || !isTransientGitError(err) {
 			return err
 		}
 

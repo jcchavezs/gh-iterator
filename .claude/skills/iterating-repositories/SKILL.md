@@ -169,9 +169,9 @@ type Options struct {
 	LogHandler slog.Handler
 	// ContextEnricher is a function to enrich the context before processing a repository.
 	ContextEnricher func(context.Context, Repository) context.Context
-	// Retry configures how the git network commands of the clone (fetch and checkout) are retried
-	// on transient network errors. By default it makes up to 3 attempts, see exec.RetryOptions.
-	Retry exec.RetryOptions
+	// GitRetry configures how the git network commands of the clone (fetch and checkout) are retried
+	// on transient network errors. By default it makes up to 3 attempts, see exec.GitRetryOptions.
+	GitRetry exec.GitRetryOptions
 	// OnRepositoryErr is called when cloning or processing a repository fails, with the error as
 	// returned (not wrapped with the repository name). Returning nil skips the repository and the
 	// run continues with the next one; returning an error aborts the run. When nil, any error
@@ -588,16 +588,6 @@ func GetStderr(err error) (string, bool)
 
 GetStderr returns the stderr from a RunX error
 
-#### func IsTransientNetworkError
-
-```go
-func IsTransientNetworkError(err error) bool
-```
-
-IsTransientNetworkError reports whether err is a failed command whose stderr looks like a
-transient network or remote failure (e.g. a closed HTTP/2 stream or a 5xx), as opposed to
-a permanent one such as bad credentials or a missing ref.
-
 #### func NewExecErr
 
 ```go
@@ -607,13 +597,13 @@ func NewExecErr(message string, stderr string, exitCode int) error
 NewExecErr creates an error carrying stderr and the exit code, retrievable with GetStderr.
 It returns nil if exitCode is 0.
 
-#### func RetryTransient
+#### func RetryGitTransient
 
 ```go
-func RetryTransient(ctx context.Context, xr Execer, opts RetryOptions, fn func() error) error
+func RetryGitTransient(ctx context.Context, xr Execer, opts GitRetryOptions, fn func() error) error
 ```
 
-RetryTransient calls fn and, while it fails with an error matching IsTransientNetworkError,
+RetryGitTransient calls fn and, while it fails with an error matching isTransientGitError,
 calls it again after a doubling backoff, until the attempts are exhausted or ctx is done.
 The last error is returned. fn must be safe to repeat.
 
@@ -682,6 +672,22 @@ func NewExecerWithLogger(dir string, logger *slog.Logger) Execer
 
 NewExecerWithLogger creates a new execer with a logger
 
+#### type GitRetryOptions
+
+```go
+type GitRetryOptions struct {
+	// Attempts is the total number of attempts, including the first one. Defaults to 3 when 0,
+	// a negative value (or 1) disables retrying.
+	Attempts int
+	// Backoff is the wait before the second attempt, doubling on each following one.
+	// Defaults to 2s when 0.
+	Backoff time.Duration
+}
+```
+
+GitRetryOptions configures RetryGitTransient. The zero value retries up to 3 attempts in total
+waiting 2s, 4s, ... between them.
+
 #### type Result
 
 ```go
@@ -702,22 +708,6 @@ func (r Result) TrimStdout() string
 ```
 
 TrimStdout returns the content of stdout removing the trailing new lines.
-
-#### type RetryOptions
-
-```go
-type RetryOptions struct {
-	// Attempts is the total number of attempts, including the first one. Defaults to 3 when 0,
-	// a negative value (or 1) disables retrying.
-	Attempts int
-	// Backoff is the wait before the second attempt, doubling on each following one.
-	// Defaults to 2s when 0.
-	Backoff time.Duration
-}
-```
-
-RetryOptions configures RetryTransient. The zero value retries up to 3 attempts in total
-waiting 2s, 4s, ... between them.
 <!-- Generated: Godoc ends -->
 
 ## Examples
