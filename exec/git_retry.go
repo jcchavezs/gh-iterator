@@ -12,8 +12,8 @@ const (
 	defaultRetryBackoff  = 2 * time.Second
 )
 
-// GitRetryOptions configures RetryGitTransient. The zero value retries up to 3 attempts in total
-// waiting 2s, 4s, ... between them.
+// GitRetryOptions configures RetryOnGitTransient. The zero value makes up to 3 attempts,
+// waiting 2s and then 4s.
 type GitRetryOptions struct {
 	// Attempts is the total number of attempts, including the first one. Defaults to 3 when 0,
 	// a negative value (or 1) disables retrying.
@@ -23,8 +23,8 @@ type GitRetryOptions struct {
 	Backoff time.Duration
 }
 
-// transientStderrMarkers are lower-cased fragments of the stderr of git, ssh or curl when the
-// network or the remote failed in a way that is likely to succeed on a later attempt.
+// transientStderrMarkers are lower-cased git, ssh or curl stderr fragments of failures
+// that are likely to succeed on a later attempt.
 var transientStderrMarkers = []string{
 	"http/2 stream",
 	"could not fetch",
@@ -45,9 +45,8 @@ var transientStderrMarkers = []string{
 	"returned error: 5",
 }
 
-// isTransientGitError reports whether err is a failed command whose stderr looks like a
-// transient network or remote failure (e.g. a closed HTTP/2 stream or a 5xx), as opposed to
-// a permanent one such as bad credentials or a missing ref.
+// isTransientGitError reports whether err is a failed command whose stderr looks like a transient
+// network or remote failure, as opposed to a permanent one such as bad credentials.
 func isTransientGitError(err error) bool {
 	if err == nil {
 		return false
@@ -68,10 +67,9 @@ func isTransientGitError(err error) bool {
 	return false
 }
 
-// RetryGitTransient calls fn and, while it fails with an error matching isTransientGitError,
-// calls it again after a doubling backoff, until the attempts are exhausted or ctx is done.
-// The last error is returned. fn must be safe to repeat.
-func RetryGitTransient(ctx context.Context, xr Execer, opts GitRetryOptions, fn func() error) error {
+// RetryOnGitTransient calls fn again with a doubling backoff while it fails with a transient git
+// error, until the attempts run out or ctx is done. fn must be safe to repeat.
+func RetryOnGitTransient(ctx context.Context, xr Execer, opts GitRetryOptions, fn func() error) error {
 	attempts := opts.Attempts
 	if attempts == 0 {
 		attempts = defaultRetryAttempts

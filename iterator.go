@@ -114,14 +114,12 @@ type Options struct {
 	LogHandler slog.Handler
 	// ContextEnricher is a function to enrich the context before processing a repository.
 	ContextEnricher func(context.Context, Repository) context.Context
-	// GitRetry configures how the git network commands of the clone (fetch and checkout) are retried
-	// on transient network errors. By default it makes up to 3 attempts, see exec.GitRetryOptions.
+	// GitRetry configures the retries of the clone's git fetch and checkout on transient network
+	// errors. Defaults to 3 attempts, see exec.GitRetryOptions.
 	GitRetry exec.GitRetryOptions
-	// OnRepositoryErr is called when cloning or processing a repository fails, with the error as
-	// returned (not wrapped with the repository name). Returning nil skips the repository and the
-	// run continues with the next one; returning an error aborts the run. When nil, any error
-	// aborts the run. It is not called once the context is done and it may be called concurrently
-	// from several workers. Not used by RunForRepository, which returns the error directly.
+	// OnRepositoryErr is called when cloning or processing a repository fails. Returning nil skips
+	// the repository and continues the run, returning an error aborts it. When nil, any error aborts.
+	// It may be called concurrently and is not used by RunForRepository.
 	OnRepositoryErr func(context.Context, Repository, error) error
 }
 
@@ -904,7 +902,7 @@ func cloneRepository(ctx context.Context, repo Repository, repoDir string, opts 
 	}
 
 	// the checkout of a blobless clone downloads the blobs lazily so it needs the network too.
-	err := exec.RetryGitTransient(ctx, xr, opts.GitRetry, func() error {
+	err := exec.RetryOnGitTransient(ctx, xr, opts.GitRetry, func() error {
 		_, err := xr.RunX(ctx, "git", fetchArgs(opts.FetchDepth, fetchRef, len(opts.CloningSubset) > 0)...)
 		return err
 	})
@@ -912,7 +910,7 @@ func cloneRepository(ctx context.Context, repo Repository, repoDir string, opts 
 		return fmt.Errorf("fetching %s: %w", fetchRef, err)
 	}
 
-	err = exec.RetryGitTransient(ctx, xr, opts.GitRetry, func() error {
+	err = exec.RetryOnGitTransient(ctx, xr, opts.GitRetry, func() error {
 		_, err := xr.RunX(ctx, "git", "checkout", checkoutRef)
 		return err
 	})

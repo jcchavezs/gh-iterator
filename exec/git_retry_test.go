@@ -21,14 +21,14 @@ func TestIsTransientGitError(t *testing.T) {
 	require.False(t, isTransientGitError(nil))
 }
 
-func TestRetryGitTransient(t *testing.T) {
+func TestRetryOnGitTransient(t *testing.T) {
 	transientErr := NewExecErr("git push", "HTTP/2 stream 1 was closed", 128)
 	opts := GitRetryOptions{Attempts: 3, Backoff: time.Millisecond}
 	xr := NewExecer("")
 
 	t.Run("succeeds after transient failures", func(t *testing.T) {
 		calls := 0
-		err := RetryGitTransient(context.Background(), xr, opts, func() error {
+		err := RetryOnGitTransient(context.Background(), xr, opts, func() error {
 			calls++
 			if calls < 3 {
 				return transientErr
@@ -41,7 +41,7 @@ func TestRetryGitTransient(t *testing.T) {
 
 	t.Run("gives up after the attempts", func(t *testing.T) {
 		calls := 0
-		err := RetryGitTransient(context.Background(), xr, opts, func() error { calls++; return transientErr })
+		err := RetryOnGitTransient(context.Background(), xr, opts, func() error { calls++; return transientErr })
 		require.ErrorIs(t, err, transientErr)
 		require.Equal(t, 3, calls)
 	})
@@ -49,21 +49,21 @@ func TestRetryGitTransient(t *testing.T) {
 	t.Run("does not retry permanent errors", func(t *testing.T) {
 		calls := 0
 		permanent := NewExecErr("git push", "Permission denied", 128)
-		err := RetryGitTransient(context.Background(), xr, opts, func() error { calls++; return permanent })
+		err := RetryOnGitTransient(context.Background(), xr, opts, func() error { calls++; return permanent })
 		require.ErrorIs(t, err, permanent)
 		require.Equal(t, 1, calls)
 	})
 
 	t.Run("negative attempts disables retrying", func(t *testing.T) {
 		calls := 0
-		_ = RetryGitTransient(context.Background(), xr, GitRetryOptions{Attempts: -1}, func() error { calls++; return transientErr })
+		_ = RetryOnGitTransient(context.Background(), xr, GitRetryOptions{Attempts: -1}, func() error { calls++; return transientErr })
 		require.Equal(t, 1, calls)
 	})
 
 	t.Run("stops when the context is done", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		calls := 0
-		err := RetryGitTransient(ctx, xr, GitRetryOptions{Attempts: 5, Backoff: time.Hour}, func() error {
+		err := RetryOnGitTransient(ctx, xr, GitRetryOptions{Attempts: 5, Backoff: time.Hour}, func() error {
 			calls++
 			cancel()
 			return transientErr

@@ -150,7 +150,7 @@ func PushToRemote(ctx context.Context, xr iteratorexec.Execer, remoteName string
 		args = append(args, remoteName, branchName)
 	}
 
-	err := iteratorexec.RetryGitTransient(ctx, xr, iteratorexec.GitRetryOptions{}, func() error {
+	err := iteratorexec.RetryOnGitTransient(ctx, xr, iteratorexec.GitRetryOptions{}, func() error {
 		_, err := xr.RunX(ctx, "git", args...)
 		return err
 	})
