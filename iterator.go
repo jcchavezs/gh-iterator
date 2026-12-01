@@ -119,9 +119,9 @@ type Options struct {
 	// use HTTP/1.1 instead of HTTP/2. It works around HTTP/2 stream errors when many repositories
 	// are cloned concurrently. It sets GIT_CONFIG_COUNT and its KEY/VALUE entries in their environment.
 	ForceHTTP11 bool
-	// GitRetry configures the retries of the clone's git fetch and checkout on transient network
+	// Retry configures the retries of the clone's git fetch and checkout on transient network
 	// errors. Defaults to 3 attempts, see git.RetryOptions.
-	GitRetry git.RetryOptions
+	Retry git.RetryOptions
 	// OnRepositoryErr is called when cloning or processing a repository fails. Returning nil skips
 	// the repository and continues the run, returning an error aborts it. When nil, any error aborts.
 	// It may be called concurrently and is not used by RunForRepository.
@@ -916,7 +916,7 @@ func cloneRepository(ctx context.Context, repo Repository, repoDir string, opts 
 	}
 
 	// the checkout of a blobless clone downloads the blobs lazily so it needs the network too.
-	err := git.RetryOnTransient(ctx, xr, opts.GitRetry, func() error {
+	err := git.RetryOnTransient(ctx, xr, opts.Retry, func() error {
 		_, err := xr.RunX(ctx, "git", fetchArgs(opts.FetchDepth, fetchRef, len(opts.CloningSubset) > 0)...)
 		return err
 	})
@@ -924,7 +924,7 @@ func cloneRepository(ctx context.Context, repo Repository, repoDir string, opts 
 		return fmt.Errorf("fetching %s: %w", fetchRef, err)
 	}
 
-	err = git.RetryOnTransient(ctx, xr, opts.GitRetry, func() error {
+	err = git.RetryOnTransient(ctx, xr, opts.Retry, func() error {
 		_, err := xr.RunX(ctx, "git", "checkout", checkoutRef)
 		return err
 	})
