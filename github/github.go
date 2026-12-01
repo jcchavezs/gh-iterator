@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	iteratorexec "github.com/jcchavezs/gh-iterator/exec"
+	"github.com/jcchavezs/gh-iterator/git"
 	"github.com/jcchavezs/gh-iterator/internal/log"
 )
 
@@ -150,7 +151,7 @@ func PushToRemote(ctx context.Context, xr iteratorexec.Execer, remoteName string
 		args = append(args, remoteName, branchName)
 	}
 
-	err := iteratorexec.RetryOnGitTransient(ctx, xr, iteratorexec.GitRetryOptions{}, func() error {
+	err := git.RetryOnTransient(ctx, xr, git.RetryOptions{}, func() error {
 		_, err := xr.RunX(ctx, "git", args...)
 		return err
 	})

@@ -24,7 +24,7 @@ const (
 )
 
 // publicPackages are the packages documented in the skill, relative to the repository root.
-var publicPackages = []string{".", "github", "exec"}
+var publicPackages = []string{".", "github", "exec", "git"}
 
 func main() {
 	skillFile := flag.String("file", ".claude/skills/iterating-repositories/SKILL.md", "skill file to update")

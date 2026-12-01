@@ -8,7 +8,7 @@ allowed-tools: Read, Write, Edit, Bash(go run ./.programs/*), Bash(go vet ./.pro
 
 Generate a small Go program under `.programs/<name>/main.go` that calls the `iterator` package (`github.com/jcchavezs/gh-iterator`), then run it with `go run ./.programs/<name> [args]`.
 
-The directory is inside the repo's Go module, so it can import `iterator`, `iterator/github` and `iterator/exec` directly (dot-prefixed dirs are skipped by `./...`, so they never break `go build ./...` / `go test ./...`). Programs are throwaway: make sure `.programs/` is in `.gitignore` (add it if missing) and never commit them unless asked.
+The directory is inside the repo's Go module, so it can import `iterator`, `iterator/github`, `iterator/exec` and `iterator/git` directly (dot-prefixed dirs are skipped by `./...`, so they never break `go build ./...` / `go test ./...`). Programs are throwaway: make sure `.programs/` is in `.gitignore` (add it if missing) and never commit them unless asked.
 
 Requirements: `gh` CLI authenticated (`gh auth status`) with access to the org.
 
@@ -174,8 +174,8 @@ type Options struct {
 	// are cloned concurrently. It sets GIT_CONFIG_COUNT and its KEY/VALUE entries in their environment.
 	ForceHTTP11 bool
 	// GitRetry configures the retries of the clone's git fetch and checkout on transient network
-	// errors. Defaults to 3 attempts, see exec.GitRetryOptions.
-	GitRetry exec.GitRetryOptions
+	// errors. Defaults to 3 attempts, see git.RetryOptions.
+	GitRetry git.RetryOptions
 	// OnRepositoryErr is called when cloning or processing a repository fails. Returning nil skips
 	// the repository and continues the run, returning an error aborts it. When nil, any error aborts.
 	// It may be called concurrently and is not used by RunForRepository.
@@ -599,15 +599,6 @@ func NewExecErr(message string, stderr string, exitCode int) error
 NewExecErr creates an error carrying stderr and the exit code, retrievable with GetStderr.
 It returns nil if exitCode is 0.
 
-#### func RetryOnGitTransient
-
-```go
-func RetryOnGitTransient(ctx context.Context, xr Execer, opts GitRetryOptions, fn func() error) error
-```
-
-RetryOnGitTransient calls fn again with a doubling backoff while it fails with a transient git
-error, until the attempts run out or ctx is done. fn must be safe to repeat.
-
 #### func StderrNotEmpty
 
 ```go
@@ -673,22 +664,6 @@ func NewExecerWithLogger(dir string, logger *slog.Logger) Execer
 
 NewExecerWithLogger creates a new execer with a logger
 
-#### type GitRetryOptions
-
-```go
-type GitRetryOptions struct {
-	// Attempts is the total number of attempts, including the first one. Defaults to 3 when 0,
-	// a negative value (or 1) disables retrying.
-	Attempts int
-	// Backoff is the wait before the second attempt, doubling on each following one.
-	// Defaults to 2s when 0.
-	Backoff time.Duration
-}
-```
-
-GitRetryOptions configures RetryOnGitTransient. The zero value makes up to 3 attempts,
-waiting 2s and then 4s.
-
 #### type Result
 
 ```go
@@ -709,6 +684,39 @@ func (r Result) TrimStdout() string
 ```
 
 TrimStdout returns the content of stdout removing the trailing new lines.
+
+### Package `github.com/jcchavezs/gh-iterator/git`
+
+```go
+import "github.com/jcchavezs/gh-iterator/git"
+```
+
+Package git has helpers for running git commands.
+
+#### func RetryOnTransient
+
+```go
+func RetryOnTransient(ctx context.Context, xr iteratorexec.Execer, opts RetryOptions, fn func() error) error
+```
+
+RetryOnTransient calls fn again with a doubling backoff while it fails with a transient git
+error, until the attempts run out or ctx is done. fn must be safe to repeat.
+
+#### type RetryOptions
+
+```go
+type RetryOptions struct {
+	// Attempts is the total number of attempts, including the first one. Defaults to 3 when 0,
+	// a negative value (or 1) disables retrying.
+	Attempts int
+	// Backoff is the wait before the second attempt, doubling on each following one.
+	// Defaults to 2s when 0.
+	Backoff time.Duration
+}
+```
+
+RetryOptions configures RetryOnTransient. The zero value makes up to 3 attempts,
+waiting 2s and then 4s.
 <!-- Generated: Godoc ends -->
 
 ## Examples

@@ -1,10 +1,13 @@
-package exec
+// Package git has helpers for running git commands.
+package git
 
 import (
 	"context"
 	"log/slog"
 	"strings"
 	"time"
+
+	iteratorexec "github.com/jcchavezs/gh-iterator/exec"
 )
 
 const (
@@ -12,9 +15,9 @@ const (
 	defaultRetryBackoff  = 2 * time.Second
 )
 
-// GitRetryOptions configures RetryOnGitTransient. The zero value makes up to 3 attempts,
+// RetryOptions configures RetryOnTransient. The zero value makes up to 3 attempts,
 // waiting 2s and then 4s.
-type GitRetryOptions struct {
+type RetryOptions struct {
 	// Attempts is the total number of attempts, including the first one. Defaults to 3 when 0,
 	// a negative value (or 1) disables retrying.
 	Attempts int
@@ -45,14 +48,14 @@ var transientStderrMarkers = []string{
 	"returned error: 5",
 }
 
-// isTransientGitError reports whether err is a failed command whose stderr looks like a transient
+// isTransientError reports whether err is a failed command whose stderr looks like a transient
 // network or remote failure, as opposed to a permanent one such as bad credentials.
-func isTransientGitError(err error) bool {
+func isTransientError(err error) bool {
 	if err == nil {
 		return false
 	}
 
-	stderr, ok := GetStderr(err)
+	stderr, ok := iteratorexec.GetStderr(err)
 	if !ok {
 		return false
 	}
@@ -67,9 +70,9 @@ func isTransientGitError(err error) bool {
 	return false
 }
 
-// RetryOnGitTransient calls fn again with a doubling backoff while it fails with a transient git
+// RetryOnTransient calls fn again with a doubling backoff while it fails with a transient git
 // error, until the attempts run out or ctx is done. fn must be safe to repeat.
-func RetryOnGitTransient(ctx context.Context, xr Execer, opts GitRetryOptions, fn func() error) error {
+func RetryOnTransient(ctx context.Context, xr iteratorexec.Execer, opts RetryOptions, fn func() error) error {
 	attempts := opts.Attempts
 	if attempts == 0 {
 		attempts = defaultRetryAttempts
@@ -83,7 +86,7 @@ func RetryOnGitTransient(ctx context.Context, xr Execer, opts GitRetryOptions, f
 	var err error
 	for attempt := 1; ; attempt++ {
 		err = fn()
-		if err == nil || attempt >= attempts || !isTransientGitError(err) {
+		if err == nil || attempt >= attempts || !isTransientError(err) {
 			return err
 		}
 
