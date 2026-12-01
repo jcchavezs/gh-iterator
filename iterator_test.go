@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 
@@ -279,4 +280,17 @@ func staticPages(repoPages [][]Repository) <-chan repoPage {
 	}
 	close(c)
 	return c
+}
+
+func TestWithGitEnvForceHTTP11(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+
+	version := func(opts Options) string {
+		out, _ := withGitEnv(exec.NewExecer(dir), opts).RunX(ctx, "git", "config", "--get", "http.version")
+		return strings.TrimSpace(out)
+	}
+
+	require.Equal(t, "HTTP/1.1", version(Options{ForceHTTP11: true}))
+	require.Empty(t, version(Options{}))
 }

@@ -169,6 +169,10 @@ type Options struct {
 	LogHandler slog.Handler
 	// ContextEnricher is a function to enrich the context before processing a repository.
 	ContextEnricher func(context.Context, Repository) context.Context
+	// ForceHTTP11 makes the git commands run in the clone, and the ones the processor runs there,
+	// use HTTP/1.1 instead of HTTP/2. It works around HTTP/2 stream errors when many repositories
+	// are cloned concurrently. It sets GIT_CONFIG_COUNT and its KEY/VALUE entries in their environment.
+	ForceHTTP11 bool
 	// GitRetry configures the retries of the clone's git fetch and checkout on transient network
 	// errors. Defaults to 3 attempts, see exec.GitRetryOptions.
 	GitRetry exec.GitRetryOptions

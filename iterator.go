@@ -114,6 +114,10 @@ type Options struct {
 	LogHandler slog.Handler
 	// ContextEnricher is a function to enrich the context before processing a repository.
 	ContextEnricher func(context.Context, Repository) context.Context
+	// ForceHTTP11 makes the git commands run in the clone, and the ones the processor runs there,
+	// use HTTP/1.1 instead of HTTP/2. It works around HTTP/2 stream errors when many repositories
+	// are cloned concurrently. It sets GIT_CONFIG_COUNT and its KEY/VALUE entries in their environment.
+	ForceHTTP11 bool
 	// GitRetry configures the retries of the clone's git fetch and checkout on transient network
 	// errors. Defaults to 3 attempts, see exec.GitRetryOptions.
 	GitRetry exec.GitRetryOptions
@@ -857,11 +861,20 @@ func fetchArgs(depth int, ref string, blobless bool) []string {
 	return append(args, "origin", ref)
 }
 
+// withGitEnv applies the git settings of the options to the execer.
+func withGitEnv(xr exec.Execer, opts RunOptions) exec.Execer {
+	if !opts.ForceHTTP11 {
+		return xr
+	}
+
+	return xr.WithEnv("GIT_CONFIG_COUNT", "1", "GIT_CONFIG_KEY_0", "http.version", "GIT_CONFIG_VALUE_0", "HTTP/1.1")
+}
+
 // cloneRepository clones the repository to the given directory.
 func cloneRepository(ctx context.Context, repo Repository, repoDir string, opts RunOptions) error {
 	logger := log.FromCtx(ctx)
 
-	xr := newExecerWithLogger(repoDir, logger)
+	xr := withGitEnv(newExecerWithLogger(repoDir, logger), opts)
 
 	if _, err := xr.RunX(ctx, "git", "init"); err != nil {
 		return fmt.Errorf("cloning repository: %w", err)
@@ -946,7 +959,7 @@ func processRepository(ctx context.Context, repo Repository, processor Processor
 	}
 	defer os.RemoveAll(repoDir) //nolint:errcheck
 
-	if err := processor(processCtx, repo, exec.NewExecerWithLogger(repoDir, logger)); err != nil {
+	if err := processor(processCtx, repo, withGitEnv(exec.NewExecerWithLogger(repoDir, logger), opts)); err != nil {
 		return err
 	}
 
