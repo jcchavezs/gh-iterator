@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	iteratorexec "github.com/jcchavezs/gh-iterator/exec"
+	"github.com/jcchavezs/gh-iterator/git"
 	"github.com/jcchavezs/gh-iterator/internal/log"
 )
 
@@ -135,12 +136,12 @@ const (
 	PushNoForce PushOption = false
 )
 
-// Push updates remote refs along with associated objects
+// Push updates remote refs along with associated objects, retrying on transient network errors.
 func Push(ctx context.Context, xr iteratorexec.Execer, branchName string, force PushOption) error {
 	return PushToRemote(ctx, xr, "origin", branchName, force)
 }
 
-// PushToRemote updates remote refs along with associated objects
+// PushToRemote updates remote refs along with associated objects, retrying on transient network errors.
 func PushToRemote(ctx context.Context, xr iteratorexec.Execer, remoteName string, branchName string, force PushOption) error {
 	args := []string{"push"}
 	if force {
@@ -150,7 +151,10 @@ func PushToRemote(ctx context.Context, xr iteratorexec.Execer, remoteName string
 		args = append(args, remoteName, branchName)
 	}
 
-	_, err := xr.RunX(ctx, "git", args...)
+	err := git.RetryOnTransient(ctx, xr, git.RetryOptions{}, func() error {
+		_, err := xr.RunX(ctx, "git", args...)
+		return err
+	})
 	return wrapErrIfNotNil("pushing changes: %w", err)
 }
 

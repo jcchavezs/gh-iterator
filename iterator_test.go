@@ -213,6 +213,52 @@ func TestRunForReposConcurrentlyErrorInProcessor(t *testing.T) {
 	require.Contains(t, err.Error(), "error processing repo2")
 }
 
+func TestRunForReposConcurrentlyOnRepositoryErrSkips(t *testing.T) {
+	repoPages := [][]Repository{{{Name: "repo1"}, {Name: "repo2"}, {Name: "repo3"}}}
+
+	var (
+		mu        sync.Mutex
+		processed []string
+		skipped   []string
+	)
+	processor := func(_ context.Context, r Repository, _ exec.Execer) error {
+		if r.Name == "repo2" {
+			return errors.New("boom")
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		processed = append(processed, r.Name)
+		return nil
+	}
+	opts := Options{OnRepositoryErr: func(_ context.Context, r Repository, err error) error {
+		mu.Lock()
+		defer mu.Unlock()
+		skipped = append(skipped, r.Name+": "+err.Error())
+		return nil
+	}}
+
+	mockLSRemoteCheck(t)
+
+	_, err := runForReposConcurrently(context.Background(), staticPages(repoPages), 1, func(Repository) bool { return true }, processRepository, processor, opts)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"repo1", "repo3"}, processed)
+	require.Len(t, skipped, 1)
+	require.Contains(t, skipped[0], "repo2: ")
+}
+
+func TestRunForReposConcurrentlyOnRepositoryErrAborts(t *testing.T) {
+	repoPages := [][]Repository{{{Name: "repo1"}}}
+	processor := func(context.Context, Repository, exec.Execer) error { return errors.New("boom") }
+	opts := Options{OnRepositoryErr: func(_ context.Context, _ Repository, err error) error {
+		return fmt.Errorf("fatal: %w", err)
+	}}
+
+	mockLSRemoteCheck(t)
+
+	_, err := runForReposConcurrently(context.Background(), staticPages(repoPages), 1, func(Repository) bool { return true }, processRepository, processor, opts)
+	require.ErrorContains(t, err, `processing "repo1": fatal: `)
+}
+
 // TestRunForReposConcurrentlyAllWorkersFailed ensures the producer does not block forever
 // (goleak in TestMain would report it) when the only worker exits after an error.
 func TestRunForReposConcurrentlyAllWorkersFailed(t *testing.T) {

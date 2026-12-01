@@ -8,7 +8,7 @@ allowed-tools: Read, Write, Edit, Bash(go run ./.programs/*), Bash(go vet ./.pro
 
 Generate a small Go program under `.programs/<name>/main.go` that calls the `iterator` package (`github.com/jcchavezs/gh-iterator`), then run it with `go run ./.programs/<name> [args]`.
 
-The directory is inside the repo's Go module, so it can import `iterator`, `iterator/github` and `iterator/exec` directly (dot-prefixed dirs are skipped by `./...`, so they never break `go build ./...` / `go test ./...`). Programs are throwaway: make sure `.programs/` is in `.gitignore` (add it if missing) and never commit them unless asked.
+The directory is inside the repo's Go module, so it can import `iterator`, `iterator/github`, `iterator/exec` and `iterator/git` directly (dot-prefixed dirs are skipped by `./...`, so they never break `go build ./...` / `go test ./...`). Programs are throwaway: make sure `.programs/` is in `.gitignore` (add it if missing) and never commit them unless asked.
 
 Requirements: `gh` CLI authenticated (`gh auth status`) with access to the org.
 
@@ -169,6 +169,13 @@ type Options struct {
 	LogHandler slog.Handler
 	// ContextEnricher is a function to enrich the context before processing a repository.
 	ContextEnricher func(context.Context, Repository) context.Context
+	// Retry configures the retries of the clone's git fetch and checkout on transient network
+	// errors. Defaults to 3 attempts, see git.RetryOptions.
+	Retry git.RetryOptions
+	// OnRepositoryErr is called when cloning or processing a repository fails. Returning nil skips
+	// the repository and continues the run, returning an error aborts it. When nil, any error aborts.
+	// It may be called concurrently and is not used by RunForRepository.
+	OnRepositoryErr func(context.Context, Repository, error) error
 }
 ```
 
@@ -207,7 +214,7 @@ Processor is the function that process a repository.
 - repository is the representation of the repository.
 - xr is an exec.Execer to run commands. With the Run* functions it runs in the clone,
 with the View* functions there is no clone and `GH_REPO` is set to the repository.
-Returning an error aborts the whole run.
+Returning an error aborts the whole run, unless Options.OnRepositoryErr decides otherwise.
 
 #### type Repository
 
@@ -510,7 +517,7 @@ ListChanges return a list of changes in the working tree status
 func Push(ctx context.Context, xr iteratorexec.Execer, branchName string, force PushOption) error
 ```
 
-Push updates remote refs along with associated objects
+Push updates remote refs along with associated objects, retrying on transient network errors.
 
 #### func PushToRemote
 
@@ -518,7 +525,7 @@ Push updates remote refs along with associated objects
 func PushToRemote(ctx context.Context, xr iteratorexec.Execer, remoteName string, branchName string, force PushOption) error
 ```
 
-PushToRemote updates remote refs along with associated objects
+PushToRemote updates remote refs along with associated objects, retrying on transient network errors.
 
 #### func ReadFile
 
@@ -673,6 +680,39 @@ func (r Result) TrimStdout() string
 ```
 
 TrimStdout returns the content of stdout removing the trailing new lines.
+
+### Package `github.com/jcchavezs/gh-iterator/git`
+
+```go
+import "github.com/jcchavezs/gh-iterator/git"
+```
+
+Package git has helpers for running git commands.
+
+#### func RetryOnTransient
+
+```go
+func RetryOnTransient(ctx context.Context, xr iteratorexec.Execer, opts RetryOptions, fn func() error) error
+```
+
+RetryOnTransient calls fn again with a doubling backoff while it fails with a transient git
+error, until the attempts run out or ctx is done. fn must be safe to repeat.
+
+#### type RetryOptions
+
+```go
+type RetryOptions struct {
+	// Attempts is the total number of attempts, including the first one. Defaults to 3 when 0,
+	// a negative value (or 1) disables retrying.
+	Attempts int
+	// Backoff is the wait before the second attempt, doubling on each following one.
+	// Defaults to 2s when 0.
+	Backoff time.Duration
+}
+```
+
+RetryOptions configures RetryOnTransient. The zero value makes up to 3 attempts,
+waiting 2s and then 4s.
 <!-- Generated: Godoc ends -->
 
 ## Examples
