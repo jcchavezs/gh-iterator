@@ -169,6 +169,15 @@ type Options struct {
 	LogHandler slog.Handler
 	// ContextEnricher is a function to enrich the context before processing a repository.
 	ContextEnricher func(context.Context, Repository) context.Context
+	// Retry configures how the git network commands of the clone (fetch and checkout) are retried
+	// on transient network errors. By default it makes up to 3 attempts, see exec.RetryOptions.
+	Retry exec.RetryOptions
+	// OnRepositoryErr is called when cloning or processing a repository fails, with the error as
+	// returned (not wrapped with the repository name). Returning nil skips the repository and the
+	// run continues with the next one; returning an error aborts the run. When nil, any error
+	// aborts the run. It is not called once the context is done and it may be called concurrently
+	// from several workers. Not used by RunForRepository, which returns the error directly.
+	OnRepositoryErr func(context.Context, Repository, error) error
 }
 ```
 
@@ -207,7 +216,7 @@ Processor is the function that process a repository.
 - repository is the representation of the repository.
 - xr is an exec.Execer to run commands. With the Run* functions it runs in the clone,
 with the View* functions there is no clone and `GH_REPO` is set to the repository.
-Returning an error aborts the whole run.
+Returning an error aborts the whole run, unless Options.OnRepositoryErr decides otherwise.
 
 #### type Repository
 
@@ -510,7 +519,7 @@ ListChanges return a list of changes in the working tree status
 func Push(ctx context.Context, xr iteratorexec.Execer, branchName string, force PushOption) error
 ```
 
-Push updates remote refs along with associated objects
+Push updates remote refs along with associated objects, retrying on transient network errors.
 
 #### func PushToRemote
 
@@ -518,7 +527,7 @@ Push updates remote refs along with associated objects
 func PushToRemote(ctx context.Context, xr iteratorexec.Execer, remoteName string, branchName string, force PushOption) error
 ```
 
-PushToRemote updates remote refs along with associated objects
+PushToRemote updates remote refs along with associated objects, retrying on transient network errors.
 
 #### func ReadFile
 
@@ -579,6 +588,16 @@ func GetStderr(err error) (string, bool)
 
 GetStderr returns the stderr from a RunX error
 
+#### func IsTransientNetworkError
+
+```go
+func IsTransientNetworkError(err error) bool
+```
+
+IsTransientNetworkError reports whether err is a failed command whose stderr looks like a
+transient network or remote failure (e.g. a closed HTTP/2 stream or a 5xx), as opposed to
+a permanent one such as bad credentials or a missing ref.
+
 #### func NewExecErr
 
 ```go
@@ -587,6 +606,16 @@ func NewExecErr(message string, stderr string, exitCode int) error
 
 NewExecErr creates an error carrying stderr and the exit code, retrievable with GetStderr.
 It returns nil if exitCode is 0.
+
+#### func RetryTransient
+
+```go
+func RetryTransient(ctx context.Context, xr Execer, opts RetryOptions, fn func() error) error
+```
+
+RetryTransient calls fn and, while it fails with an error matching IsTransientNetworkError,
+calls it again after a doubling backoff, until the attempts are exhausted or ctx is done.
+The last error is returned. fn must be safe to repeat.
 
 #### func StderrNotEmpty
 
@@ -673,6 +702,22 @@ func (r Result) TrimStdout() string
 ```
 
 TrimStdout returns the content of stdout removing the trailing new lines.
+
+#### type RetryOptions
+
+```go
+type RetryOptions struct {
+	// Attempts is the total number of attempts, including the first one. Defaults to 3 when 0,
+	// a negative value (or 1) disables retrying.
+	Attempts int
+	// Backoff is the wait before the second attempt, doubling on each following one.
+	// Defaults to 2s when 0.
+	Backoff time.Duration
+}
+```
+
+RetryOptions configures RetryTransient. The zero value retries up to 3 attempts in total
+waiting 2s, 4s, ... between them.
 <!-- Generated: Godoc ends -->
 
 ## Examples

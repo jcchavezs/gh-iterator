@@ -67,7 +67,7 @@ func init() {
 // - repository is the representation of the repository.
 // - xr is an exec.Execer to run commands. With the Run* functions it runs in the clone,
 // with the View* functions there is no clone and `GH_REPO` is set to the repository.
-// Returning an error aborts the whole run.
+// Returning an error aborts the whole run, unless Options.OnRepositoryErr decides otherwise.
 type Processor func(ctx context.Context, repository Repository, xr exec.Execer) error
 
 // CloneCacheKey is a function to generate a cache key for a repository clone.
@@ -114,6 +114,15 @@ type Options struct {
 	LogHandler slog.Handler
 	// ContextEnricher is a function to enrich the context before processing a repository.
 	ContextEnricher func(context.Context, Repository) context.Context
+	// Retry configures how the git network commands of the clone (fetch and checkout) are retried
+	// on transient network errors. By default it makes up to 3 attempts, see exec.RetryOptions.
+	Retry exec.RetryOptions
+	// OnRepositoryErr is called when cloning or processing a repository fails, with the error as
+	// returned (not wrapped with the repository name). Returning nil skips the repository and the
+	// run continues with the next one; returning an error aborts the run. When nil, any error
+	// aborts the run. It is not called once the context is done and it may be called concurrently
+	// from several workers. Not used by RunForRepository, which returns the error directly.
+	OnRepositoryErr func(context.Context, Repository, error) error
 }
 
 const (
@@ -555,8 +564,14 @@ func runForReposConcurrently(
 							continue
 						}
 
-						errC <- fmt.Errorf("processing %q: %w", repo.Name, err)
-						return
+						if opts.OnRepositoryErr != nil && ctx.Err() == nil {
+							err = opts.OnRepositoryErr(ctx, repo, err)
+						}
+
+						if err != nil {
+							errC <- fmt.Errorf("processing %q: %w", repo.Name, err)
+							return
+						}
 					}
 				}
 			}
@@ -888,11 +903,20 @@ func cloneRepository(ctx context.Context, repo Repository, repoDir string, opts 
 		return errNoDefaultBranch
 	}
 
-	if _, err := xr.RunX(ctx, "git", fetchArgs(opts.FetchDepth, fetchRef, len(opts.CloningSubset) > 0)...); err != nil {
+	// the checkout of a blobless clone downloads the blobs lazily so it needs the network too.
+	err := exec.RetryTransient(ctx, xr, opts.Retry, func() error {
+		_, err := xr.RunX(ctx, "git", fetchArgs(opts.FetchDepth, fetchRef, len(opts.CloningSubset) > 0)...)
+		return err
+	})
+	if err != nil {
 		return fmt.Errorf("fetching %s: %w", fetchRef, err)
 	}
 
-	if _, err := xr.RunX(ctx, "git", "checkout", checkoutRef); err != nil {
+	err = exec.RetryTransient(ctx, xr, opts.Retry, func() error {
+		_, err := xr.RunX(ctx, "git", "checkout", checkoutRef)
+		return err
+	})
+	if err != nil {
 		return fmt.Errorf("checking out HEAD: %w", err)
 	}
 
