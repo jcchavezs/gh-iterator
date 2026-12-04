@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -389,8 +390,19 @@ func IsRepositoryArchived(ctx context.Context, xr iteratorexec.Execer, repoName 
 // ReadFile returns the content of filePath in repo (owner/repo) from its default branch via the
 // GitHub API, without cloning. If the file does not exist the error wraps os.ErrNotExist.
 func ReadFile(ctx context.Context, xr iteratorexec.Execer, repo string, filePath string) ([]byte, error) {
-	out, err := xr.RunX(ctx, "gh", "api",
-		fmt.Sprintf("/repos/%s/contents/%s", repo, filePath),
+	return ReadFileForRef(ctx, xr, repo, filePath, "")
+}
+
+// ReadFileForRef returns the content of filePath in repo (owner/repo) at the given ref (a branch,
+// tag or commit SHA) via the GitHub API, without cloning. An empty ref means the default branch.
+// If the file does not exist the error wraps os.ErrNotExist.
+func ReadFileForRef(ctx context.Context, xr iteratorexec.Execer, repo string, filePath string, ref string) ([]byte, error) {
+	endpoint := fmt.Sprintf("/repos/%s/contents/%s", repo, filePath)
+	if ref != "" {
+		endpoint += "?ref=" + url.QueryEscape(ref)
+	}
+
+	out, err := xr.RunX(ctx, "gh", "api", endpoint,
 		"-H", "Accept: application/vnd.github.raw+json",
 	)
 
