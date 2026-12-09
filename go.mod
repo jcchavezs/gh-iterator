@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/alexellis/go-execute/v2 v2.2.1
-	github.com/spf13/afero v1.15.0
+	github.com/spf13/afero v1.16.0
 	github.com/stretchr/testify v1.12.1
 	go.uber.org/goleak v1.3.0
 	golang.org/x/term v0.48.0
@@ -13,7 +13,7 @@ require (
 require (
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/text v0.28.0 // indirect
+	golang.org/x/text v0.42.0 // indirect
 )
 
 retract (
