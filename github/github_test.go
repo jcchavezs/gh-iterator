@@ -365,6 +365,36 @@ func TestReadFile(t *testing.T) {
 	})
 }
 
+func TestReadFileForRef(t *testing.T) {
+	t.Run("with ref", func(t *testing.T) {
+		x := mock.Execer{
+			RunXFn: func(ctx context.Context, command string, args ...string) (string, error) {
+				require.Equal(t, "gh", command)
+				require.Equal(t, []string{"api", "/repos/owner/repo/contents/action.yml?ref=feature%2Fx", "-H", "Accept: application/vnd.github.raw+json"}, args)
+				return "file contents", nil
+			},
+			Logger: slog.New(slog.DiscardHandler),
+		}
+
+		content, err := ReadFileForRef(context.Background(), x, "owner/repo", "action.yml", "feature/x")
+		require.NoError(t, err)
+		require.Equal(t, []byte("file contents"), content)
+	})
+
+	t.Run("file not found", func(t *testing.T) {
+		x := mock.Execer{
+			RunXFn: func(ctx context.Context, command string, args ...string) (string, error) {
+				return `{"message":"Not Found","status":"404"}`, errors.New("exit status 1")
+			},
+			Logger: slog.New(slog.DiscardHandler),
+		}
+
+		content, err := ReadFileForRef(context.Background(), x, "owner/repo", "missing.txt", "v1")
+		require.ErrorIs(t, err, os.ErrNotExist)
+		require.Nil(t, content)
+	})
+}
+
 func TestForkAndAddRemote(t *testing.T) {
 	t.Run("successful fork and add remote", func(t *testing.T) {
 		x := mock.Execer{
