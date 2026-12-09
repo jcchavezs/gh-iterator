@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/alexellis/go-execute/v2 v2.2.1
-	github.com/spf13/afero v1.16.0
+	github.com/spf13/afero v1.16.1
 	github.com/stretchr/testify v1.12.1
 	go.uber.org/goleak v1.3.0
 	golang.org/x/term v0.48.0
